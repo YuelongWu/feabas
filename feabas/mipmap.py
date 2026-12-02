@@ -170,6 +170,7 @@ def mip_map_one_section(sec_name, img_dir, max_mip, **kwargs):
     ext_out = kwargs.pop('format', 'jpg')
     min_mip = kwargs.pop('min_mip', 0)
     provenance_file = kwargs.pop('provenance_file', None)
+    log_done = kwargs.pop('log_done', True)   # log the completion line (errors are logged regardless)
     logger_info = kwargs.get('logger', None)
     logger = logging.get_logger(logger_info)
     t0 = time.time()
@@ -194,7 +195,7 @@ def mip_map_one_section(sec_name, img_dir, max_mip, **kwargs):
     except Exception as err:
         logger.error(f'{sec_name}: {err}')
         updated = False
-    if updated:
+    if updated and log_done:
         logger.info(f'{sec_name}: number of tiles {num_tiles} | {(time.time()-t0)/60} min')
     return {sec_name: updated}
 
@@ -273,6 +274,7 @@ def generate_target_tensorstore_scale(metafile, mip=None, **kwargs):
 
 def generate_tensorstore_scales(metafile, mips, **kwargs):
     provenance_file = kwargs.pop('provenance_file', None)
+    log_done = kwargs.pop('log_done', True)   # log the completion line (errors are logged regardless)
     logger_info = kwargs.get('logger', None)
     t0 = time.time()
     logger = logging.get_logger(logger_info)
@@ -292,7 +294,7 @@ def generate_tensorstore_scales(metafile, mips, **kwargs):
             finer = [m for m in rendered if m < mip]
             if len(finer) > 0:
                 provenance.inherit_level(provenance_file, max(finer), mip)
-    if updated:
+    if updated and log_done:
         logger.info(f'{sec_name}: {(time.time()-t0)/60} min')
     return {sec_name: updated}
 

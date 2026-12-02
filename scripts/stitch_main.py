@@ -279,13 +279,13 @@ def downsample_one_section(sec_name, src_mip, tgt_mip, out_dir, **kwargs):
                       'fillval': kwargs.get('loader_settings', {}).get('fillval', 0)}
         res = mipmap.mip_map_one_section(sec_name, out_dir, tgt_mip, min_mip=src_mip, num_workers=num_workers,
                                          format=ds_format, logger=logger_info, provenance_file=provenance_file,
-                                         **mip_kwargs)
+                                         log_done=False, **mip_kwargs)
     else:
         meta_name = storage.join_paths(kwargs['meta_dir'], sec_name + '.json')
         mask_file = storage.join_paths(kwargs.get('mask_dir', None), sec_name + '.png')
         res = mipmap.generate_tensorstore_scales(meta_name, [tgt_mip], num_workers=num_workers, format=ds_format,
                                                  mask_file=mask_file, logger=logger_info,
-                                                 provenance_file=provenance_file)
+                                                 provenance_file=provenance_file, log_done=False)
     return res.get(sec_name, False)
 
 
