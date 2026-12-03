@@ -1,6 +1,6 @@
 from collections import defaultdict
 import cv2
-from functools import partial
+from functools import partial, lru_cache
 import numpy as np
 from scipy import fft
 from scipy.fftpack import next_fast_len
@@ -17,6 +17,25 @@ import feabas.constant as const
 
 Nthreads = get_numpy_thread()
 cv2.setNumThreads(Nthreads)
+
+
+@lru_cache(maxsize=16)
+def _overlap_counts(imgshp0, imgshp1, fftshp):
+    """
+    number of overlapping pixels at each shift of the FFT cross-correlation,
+    flattened, clipped at 10% of the maximum.
+    Args:
+        imgshp0, imgshp1, fftshp (tuple): H x W of the images and of the FFT.
+    Return:
+        O (ndarray): overlap counts of length H_fft * W_fft.
+    """
+    O = np.ones((1,), dtype=np.float64)
+    for n0, n1, F in zip(imgshp0, imgshp1, fftshp):
+        k = np.arange(F)
+        o = np.maximum(np.minimum(n0, n1 - k) - np.maximum(0, -k),
+                       np.minimum(n0, n1 - (k - F)) - np.maximum(0, F - k))
+        O = np.multiply.outer(O, o.clip(0, None)).reshape(-1)
+    return np.maximum(O, 0.1 * O.max())
 
 
 def xcorr_fft(img0, img1, conf_mode=const.FFT_CONF_MIRROR, **kwargs):
@@ -83,11 +102,29 @@ def xcorr_fft(img0, img1, conf_mode=const.FFT_CONF_MIRROR, **kwargs):
     dy, dx = np.unravel_index(indx, fftshp)
     if subpixel:
         ddx, ddy = np.meshgrid((-1,0,1),(-1,0,1))
-        cy = (dy.reshape(-1,1) + ddy.reshape(1,-1)) % fftshp[0]
-        cx = (dx.reshape(-1,1) + ddx.reshape(1,-1)) % fftshp[1]
-        indx2 = np.ravel_multi_index((cy, cx), fftshp)
-        z_ind = np.tile(np.arange(indx2.shape[0]).reshape(-1,1),(1, indx2.shape[1]))
-        Ct = C[z_ind, indx2]
+        if normalize:
+            O = None
+        else:
+            # the overlap shrinks with the shift, which biases the unnormalized
+            # correlation toward zero shift. Fit the subpixel peak on the
+            # overlap-normalized correlation, starting from its local maximum.
+            O = _overlap_counts(tuple(imgshp0), tuple(imgshp1), tuple(fftshp))
+        def _peak_neighbors(dy, dx):
+            cy = (dy.reshape(-1,1) + ddy.reshape(1,-1)) % fftshp[0]
+            cx = (dx.reshape(-1,1) + ddx.reshape(1,-1)) % fftshp[1]
+            indx2 = np.ravel_multi_index((cy, cx), fftshp)
+            Ct = np.take_along_axis(C, indx2, axis=-1)
+            if O is not None:
+                Ct = Ct / O[indx2]
+            return Ct
+        if O is not None:
+            for _ in range(3):
+                k = np.argmax(_peak_neighbors(dy, dx), axis=-1)
+                if np.all(k == 4):
+                    break
+                dy = (dy + ddy.ravel()[k]) % fftshp[0]
+                dx = (dx + ddx.ravel()[k]) % fftshp[1]
+        Ct = _peak_neighbors(dy, dx)
         tx = (Ct[:,5] - Ct[:,3]) / 2
         ty = (Ct[:,7] - Ct[:,1]) / 2
         txx = Ct[:,3] + Ct[:,5] - 2 * Ct[:,4]
